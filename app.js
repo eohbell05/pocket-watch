@@ -1201,7 +1201,43 @@ function handleQuickLog() {
     }
     return false;
   }
+  openQuickLog(cents, merchant);
+  return true;
+}
 
+// ---------- "Just paid?" banner (backup when iPhone drops ?spent= from the link) ----------
+// The Shortcut copies "PW:4.50|Costa" to the clipboard, then opens the app.
+// Web apps can only read the clipboard when you tap something, so the app
+// shows a banner for a couple of minutes each time it's opened.
+let bannerTimer;
+function showQuickBanner() {
+  if (!state.setupDone) return;
+  $("#quick-banner").classList.remove("hidden");
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(hideQuickBanner, 2 * 60e3);
+}
+function hideQuickBanner() { $("#quick-banner").classList.add("hidden"); }
+
+function parseClipPayment(text) {
+  const m = /PW:([^|\n]*)\|?([^\n]*)/.exec(text || "");
+  if (!m) return null;
+  let merchant = m[2].trim();
+  try { merchant = decodeURIComponent(merchant); } catch {}
+  return { cents: parseLooseCents(m[1]), merchant: merchant.slice(0, 60) };
+}
+
+$("#quick-close").addEventListener("click", hideQuickBanner);
+$("#quick-open").addEventListener("click", async () => {
+  hideQuickBanner();
+  let pay = null;
+  try {
+    // iPhone shows a small "Paste" button here; tap it to bring the payment in
+    if (navigator.clipboard && navigator.clipboard.readText) pay = parseClipPayment(await navigator.clipboard.readText());
+  } catch { /* clipboard blocked or Paste not tapped: just ask for the amount */ }
+  openQuickLog(pay ? pay.cents : null, pay ? pay.merchant : "");
+});
+
+function openQuickLog(cents, merchant) {
   // Already logged the same thing in the last 3 minutes? (e.g. the link opened twice)
   const recent = state.transactions.find(t =>
     t.type === "expense" && t.amount === cents && Date.now() - new Date(t.date).getTime() < 3 * 60e3 &&
@@ -1231,7 +1267,6 @@ function handleQuickLog() {
       else toast("Logged " + euro(c) + " · " + euro(free) + " free to spend");
     }
   });
-  return true;
 }
 
 // =====================================================================
@@ -1240,7 +1275,7 @@ function handleQuickLog() {
 if (state.setupDone) {
   processBills();
   showApp();
-  if (!handleQuickLog()) checkNewMonth();
+  if (!handleQuickLog()) { showQuickBanner(); checkNewMonth(); }
 } else {
   showSetup();
   handleQuickLog();
@@ -1250,7 +1285,7 @@ if (state.setupDone) {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && state.setupDone) {
     processBills(); render();
-    if (!handleQuickLog()) checkNewMonth();
+    if (!handleQuickLog()) { showQuickBanner(); checkNewMonth(); }
   }
 });
 
