@@ -1150,20 +1150,107 @@ function checkNewMonth() {
 }
 
 // =====================================================================
+//  APPLE PAY QUICK LOG: "How much was that?"
+//  An iPhone Shortcuts automation runs whenever you pay with Apple Pay
+//  and opens Pocket Watch with a link like:
+//    webapp://eohbell05.github.io/pocket-watch/?spent=4.50&at=Costa
+//  The app spots ?spent= in the link and pops up a ready-filled form.
+// =====================================================================
+
+// Shortcuts may send the amount as "€4.50", "4,50 €", "EUR 1,234.56"...
+function parseLooseCents(text) {
+  if (text == null) return null;
+  let s = String(text).replace(/[^\d.,]/g, "");
+  if (!s) return null;
+  if (s.includes(".") && s.includes(",")) s = s.replace(/,/g, "");     // 1,234.56
+  else if (/,\d{1,2}$/.test(s)) s = s.replace(",", ".");                // 4,50
+  else s = s.replace(/,/g, "");                                         // 1,234
+  return parseCents(s);
+}
+
+// Guess a category from the shop name (you can still change it)
+const MERCHANT_CATS = [
+  [/tesco|lidl|aldi|dunnes|supervalu|centra|spar|londis|mace|marks|m&s|eurospar|costcutter|daybreak/i, "Food"],
+  [/costa|starbucks|insomnia|caf[eé]|coffee|mcdonald|burger|supermac|domino|pizza|subway|kfc|nando|eddie rocket|bar\b|pub|bewley|deliveroo|just eat|tim hortons|pret/i, "Going out"],
+  [/leap|bus|rail|irish rail|luas|citylink|gobus|uber|bolt|freenow|taxi|circle k|applegreen|maxol|texaco|topaz|parking|toll|ryanair|aer lingus/i, "Transport"],
+  [/penneys|primark|zara|h&m|next|tk ?maxx|jd sports|smyths|boots|amazon|argos|harvey norman|currys|ikea|asos|shein|apple\.com|app store/i, "Shopping"]
+];
+function guessCategory(merchant) {
+  if (!merchant) return null;
+  const hit = MERCHANT_CATS.find(([re]) => re.test(merchant));
+  return hit ? hit[1] : null;
+}
+
+const isInstalledApp = () =>
+  window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+
+// Returns true if the link asked for a quick log (so other popups can wait)
+function handleQuickLog() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has("spent")) return false;
+  const cents = parseLooseCents(params.get("spent"));
+  const merchant = (params.get("at") || "").trim().slice(0, 60);
+  // Remove ?spent=... from the address so a refresh can't log it twice
+  history.replaceState(null, "", location.pathname + location.hash);
+
+  // The link opened in Safari instead of the home-screen app.
+  // Safari keeps separate data, so logging here would go to the wrong place.
+  if (!state.setupDone) {
+    if (!isInstalledApp()) {
+      toast("This opened in Safari, not your Pocket Watch app. Check the shortcut link starts with webapp://");
+    }
+    return false;
+  }
+
+  // Already logged the same thing in the last 3 minutes? (e.g. the link opened twice)
+  const recent = state.transactions.find(t =>
+    t.type === "expense" && t.amount === cents && Date.now() - new Date(t.date).getTime() < 3 * 60e3 &&
+    (!merchant || t.note === merchant));
+
+  const guess = guessCategory(merchant);
+  const where = merchant ? " at " + merchant : "";
+  openSheet({
+    title: "How much was that?",
+    text: (cents ? "You just paid " + euro(cents) + where + " with Apple Pay." : "You just paid" + where + " with Apple Pay.") +
+      (recent ? " It looks like you've already logged this one." : " Check the amount and pick what it was for."),
+    body: amountField("f-amount", "0.00", cents ? (cents / 100).toFixed(2) : "") +
+      chips("cat", CATEGORIES.map(c => ({ value: c, label: c })), guess) +
+      `<input id="f-note" class="field" placeholder="Note (optional)" value="${esc(merchant)}">`,
+    confirmLabel: "Log it",
+    cancelLabel: "Skip",
+    onConfirm: () => {
+      const c = parseCents($("#f-amount").value);
+      if (!c) { sheetError("Enter an amount"); return false; }
+      const cat = chipValue("cat") || "Other";
+      state.available -= c;
+      addTx("expense", c, $("#f-note").value.trim() || cat, cat, { fields: { via: "applepay" } });
+      saveState(); render();
+      const free = freeToSpend();
+      if (free < 0) toast("Logged. Heads up: that's eating into your payments money");
+      else if (state.weeklyLimit != null && spentThisWeek() > state.weeklyLimit) toast("Logged. You're over this week's limit");
+      else toast("Logged " + euro(c) + " · " + euro(free) + " free to spend");
+    }
+  });
+  return true;
+}
+
+// =====================================================================
 //  START
 // =====================================================================
 if (state.setupDone) {
   processBills();
   showApp();
-  checkNewMonth();
+  if (!handleQuickLog()) checkNewMonth();
 } else {
   showSetup();
+  handleQuickLog();
 }
 
 // Re-check when the app is reopened from the background (e.g. on payday or the 1st)
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && state.setupDone) {
-    processBills(); render(); checkNewMonth();
+    processBills(); render();
+    if (!handleQuickLog()) checkNewMonth();
   }
 });
 
