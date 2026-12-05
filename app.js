@@ -1219,7 +1219,9 @@ function showQuickBanner() {
 function hideQuickBanner() { $("#quick-banner").classList.add("hidden"); }
 
 function parseClipPayment(text) {
-  const m = /PW:([^|\n]*)\|?([^\n]*)/.exec(text || "");
+  // "PW:€4.50|Costa", or without the | if it was left out: "PW:€4.50Costa"
+  const m = /PW:([^|\n]*)\|([^\n]*)/.exec(text || "") ||
+            /PW:\s*((?:EUR|€)?\s*\d[\d.,]*\d?(?:\s*(?:€|EUR))?)([^\n]*)/i.exec(text || "");
   if (!m) return null;
   let merchant = m[2].trim();
   try { merchant = decodeURIComponent(merchant); } catch {}
