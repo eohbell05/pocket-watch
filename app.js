@@ -1229,14 +1229,11 @@ function parseClipPayment(text) {
 }
 
 $("#quick-close").addEventListener("click", hideQuickBanner);
-$("#quick-open").addEventListener("click", async () => {
+// The banner opens the form straight away. The amount is in the notification,
+// so you type it in. (Copying to the clipboard failed when the phone was locked.)
+$("#quick-open").addEventListener("click", () => {
   hideQuickBanner();
-  let pay = null;
-  try {
-    // iPhone shows a small "Paste" button here; tap it to bring the payment in
-    if (navigator.clipboard && navigator.clipboard.readText) pay = parseClipPayment(await navigator.clipboard.readText());
-  } catch { /* clipboard blocked or Paste not tapped: just ask for the amount */ }
-  openQuickLog(pay ? pay.cents : null, pay ? pay.merchant : "");
+  openQuickLog(null, "");
 });
 
 function openQuickLog(cents, merchant) {
@@ -1249,8 +1246,9 @@ function openQuickLog(cents, merchant) {
   const where = merchant ? " at " + merchant : "";
   openSheet({
     title: "How much was that?",
-    text: (cents ? "You just paid " + euro(cents) + where + " with Apple Pay." : "You just paid" + where + " with Apple Pay.") +
-      (recent ? " It looks like you've already logged this one." : " Check the amount and pick what it was for."),
+    text: cents
+      ? "You just paid " + euro(cents) + where + " with Apple Pay." + (recent ? " It looks like you've already logged this one." : " Check the amount and pick what it was for.")
+      : "Type in what you just paid (it's in the notification) and pick what it was for.",
     body: amountField("f-amount", "0.00", cents ? (cents / 100).toFixed(2) : "") +
       chips("cat", CATEGORIES.map(c => ({ value: c, label: c })), guess) +
       `<input id="f-note" class="field" placeholder="Note (optional)" value="${esc(merchant)}">`,

@@ -1,6 +1,6 @@
 // Service worker: saves the app's files on the phone so it opens offline.
 // Bump the version number whenever you change the app, so phones fetch the new files.
-const CACHE = "pocket-v8";
+const CACHE = "pocket-v9";
 const FILES = ["./", "index.html", "style.css", "app.js", "manifest.json",
                "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 
